@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-repo_id=ruali-dev/dda5001-p2-results
+repo_id=ruali-dev/DDA5001-p1-checkpoints
 archive=part2-analysis.zip
 
 die() {
@@ -13,7 +13,7 @@ die() {
 case "${1:-}" in
     --help|-h)
         printf '%s\n' 'Usage: bash run-p2-workstation.sh [--upload-only]' \
-            'Train, evaluate, export and upload to the private dataset ruali-dev/dda5001-p2-results.' \
+            "Train, evaluate, export and upload to the private Hugging Face repository $repo_id." \
             'Set P2_WORKSTATION_DIR to override ~/work/project2.' \
             'Use --upload-only to export or upload an existing run.'
         exit 0
@@ -38,7 +38,7 @@ fi
 
 read -rsp "Hugging Face token for $repo_id: " hf_token || die 'Token input ended.'
 printf '\n'
-[[ -n "$hf_token" ]] || die 'Enter the token for the private dataset.'
+[[ -n "$hf_token" ]] || die 'Enter a token with write access to the private repository.'
 
 hf_results() {
     HF_TOKEN="$hf_token" HF_HUB_OFFLINE=0 "$python_bin" - "$repo_id" "$archive" "$1" <<'PY'
@@ -48,13 +48,14 @@ from huggingface_hub import HfApi
 
 repo_id, archive, action = sys.argv[1:]
 api = HfApi(endpoint="https://huggingface.co")
-if not api.dataset_info(repo_id).private:
-    raise SystemExit(f"Dataset {repo_id} must be private.")
+if not api.repo_info(repo_id, repo_type="model").private:
+    raise SystemExit(f"Repository {repo_id} must be private.")
 if action == "upload":
+    path_in_repo = f"p2/{archive}"
     api.upload_file(
-        path_or_fileobj=archive, path_in_repo=archive, repo_id=repo_id, repo_type="dataset"
+        path_or_fileobj=archive, path_in_repo=path_in_repo, repo_id=repo_id, repo_type="model"
     )
-    print(f"Uploaded https://huggingface.co/datasets/{repo_id}/resolve/main/{archive}")
+    print(f"Uploaded https://huggingface.co/{repo_id}/resolve/main/{path_in_repo}")
 PY
 }
 
@@ -76,7 +77,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ ${1:-} != --upload-only ]]; then
-    hf_results preflight || die 'Check that the dataset exists, is private and is accessible with this token.'
+    hf_results preflight || die 'Check that the repository is private and this token can access it.'
 
     if [[ -e .project2 || -L .project2 ]]; then
         [[ -L .project2 && $(realpath -e -- .project2) == "$(realpath -e -- "$shared/.project2")" ]] ||
